@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+.pio/
+*.pyc
+.local/
+backups/
+.DS_Store
+.env
+.env.*
+*.pem
+*.key
+o5_config*.json
+pet-token
+*.log
