@@ -1,10 +1,9 @@
 """Keyboard action tests: python -m pet_server.keys --dry-run."""
 import argparse
-import select
+import os
 import sys
-import termios
+import time
 from dataclasses import replace
-import tty
 
 from .drone import Drone
 from .actions import FlightCheck
@@ -27,9 +26,29 @@ def main():
     config = Config(roll_sign=-1 if args.reverse_roll else 1)
     if args.gentle:
         config = replace(config, **GENTLE_MOTIONS)
+    if os.name == 'nt':
+        import msvcrt
+        original = None
+        def read_key():
+            if not msvcrt.kbhit():
+                time.sleep(0.1)
+                return None
+            char = msvcrt.getwch()
+            if char in ('\x00', '\xe0'):
+                msvcrt.getwch()
+                return None
+            return char
+    else:
+        import select
+        import termios
+        import tty
+        original = termios.tcgetattr(sys.stdin)
+        def read_key():
+            if select.select([sys.stdin], [], [], 0.1)[0]:
+                return sys.stdin.read(1)
+            return None
     drone = Drone(args.port, dry_run=args.dry_run, mac=args.mac, config=config)
     flight = FlightCheck(drone)
-    original = termios.tcgetattr(sys.stdin)
     print("DRY RUN — no radio control" if args.dry_run else "REAL HARDWARE — flight state is inferred, not telemetry")
     print("t takeoff | l land | s spin | a/d left/right | n nod | h hover | SPACE emergency | q quit")
     print("SPACE stops stream; restart after landing. State is inferred; wait for actual landing before takeoff.")
@@ -37,13 +56,16 @@ def main():
         print("GENTLE: spin is a short turn (~45 degrees nominal), not a full circle; translation/nod are reduced.")
     bindings = {"t": "takeoff", "l": "land", "s": "spin", "a": "left", "d": "right", "n": "nod", "h": "hover"}
     try:
-        tty.setcbreak(sys.stdin.fileno())
+        if original is not None:
+            tty.setcbreak(sys.stdin.fileno())
         while True:
             if drone.error:
                 raise RuntimeError(drone.error)
-            if not select.select([sys.stdin], [], [], 0.1)[0]:
+            key = read_key()
+            if key is None:
                 continue
-            key = sys.stdin.read(1)
+            if key == "\x03":
+                raise KeyboardInterrupt
             if key in ("q", ""):
                 break
             try:
@@ -58,8 +80,11 @@ def main():
     except RuntimeError as exc:
         print(f"\rFAILSAFE: {exc}", flush=True)
     finally:
-        termios.tcsetattr(sys.stdin, termios.TCSADRAIN, original)
-        flight.close()
+        try:
+            if original is not None:
+                termios.tcsetattr(sys.stdin, termios.TCSADRAIN, original)
+        finally:
+            flight.close()
 
 
 if __name__ == "__main__":

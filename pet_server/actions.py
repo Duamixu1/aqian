@@ -49,6 +49,53 @@ class FlightCheck:
             self._worker = threading.Thread(target=self._perform, args=(action,), daemon=True)
             self._worker.start()
 
+    def request_sequence(self, name, steps):
+        from .skills import validate_skill
+        steps = validate_skill(name, steps)
+        cfg = self.drone.config
+        durations = {'spin': cfg.spin_time, 'nod': 2 * cfg.nod_time,
+                     'left': cfg.move_time + cfg.brake_time,
+                     'right': cfg.move_time + cfg.brake_time, 'hover': 0}
+        if sum(durations[step] + 0.15 for step in steps) > 20:
+            raise ValueError('skill exceeds the 20-second motion budget')
+        with self._lock:
+            self.drone.check()
+            if self.busy:
+                raise RuntimeError('busy: ' + self.busy)
+            if not self.flying:
+                raise RuntimeError('take off first; skills are disabled on the ground')
+            self._cancel.clear()
+            self._pending = None
+            self.busy = 'skill:' + name
+            self._worker = threading.Thread(target=self._perform_sequence, args=(steps,), daemon=True)
+            self._worker.start()
+
+    def _perform_sequence(self, steps):
+        try:
+            for step in steps:
+                if self._cancel.is_set():
+                    break
+                self._execute(step)
+                self.drone.check()
+                if self._cancel.wait(0.15):
+                    break
+        except Exception as exc:
+            self.drone.fail_safe(exc)
+            self.drone.neutral()
+            with self._lock:
+                self.busy = None
+                self._pending = None
+            return
+        with self._lock:
+            pending, self._pending = self._pending, None
+            if pending:
+                self._cancel.clear()
+                self.busy = pending
+            else:
+                self.busy = None
+        if pending:
+            self._perform(pending)
+
     def _execute(self, action):
         cfg = self.drone.config
         print(f"\r{action}: start", flush=True)

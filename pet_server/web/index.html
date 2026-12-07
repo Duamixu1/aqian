@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>阿钳 · 控制台</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body><main>
+<header><span class="lobster">🦞</span><div><p class="eyebrow">AQIAN</p><h1>给阿钳一个会飞的身体</h1><p>语音互动 · 手动接管 · 记住动作</p></div><span id="mode">尚未连接</span></header>
+<section><h2>连接服务</h2><form id="connect"><label>控制令牌 <input id="token" type="password" autocomplete="off" required placeholder="填写 PET_TOKEN"></label><button>连接</button></form><p class="hint">令牌仅保存在当前页面内存。首次连接不会起飞或接管。</p></section>
+<section aria-live="polite"><h2>当前状态</h2><p id="status">输入令牌后连接本机服务。</p><p id="speech">等待语音互动</p><p class="hint">飞行状态来自已发送的指令，尚无实际高度和落地遥测。</p><p id="notice" role="status"></p></section>
+<section><h2>控制权</h2><div class="row"><button id="acquire" disabled>手动接管</button><button id="release" disabled>确认已落地，交还语音</button></div><p class="hint">接管后本页每秒发送心跳。页面失联超过 3 秒会锁定停控，确认落地后重启服务恢复。</p><div id="actions" class="buttons"><button data-action="takeoff" disabled>起飞</button><button data-action="hover" disabled>悬停</button><button data-action="spin" disabled>转圈</button><button data-action="nod" disabled>点头</button><button data-action="left" disabled>向左</button><button data-action="right" disabled>向右</button><button data-action="land" disabled>降落</button><button data-action="estop" class="danger" disabled>紧急停控</button></div><p class="hint">紧急停控停止指令流，不等于已降落。不要把电机解锁状态当作实际落地。</p></section>
+<section><h2>教它一个动作</h2><form id="save"><label>动作名 <input id="skill-name" maxlength="24" required placeholder="得意一下"></label><label>动作顺序 <input id="steps" required placeholder="转圈，点头，点头"></label><button id="save-button" disabled>保存动作</button></form><p class="hint">最多 8 步：转圈、点头、向左、向右、悬停。保存只记录；起飞后接管，点击“执行”才会运动。相同名称需要确认覆盖。</p><ul id="skills"></ul><p class="hint">语音也可说：“记住动作得意一下：转圈，点头，点头”，之后说“执行动作得意一下”。</p></section>
+<section><h2>最近事件</h2><ol id="events"></ol></section>
+<footer>阿钳 · OpenClaw 集成仍待接入；当前技能由本地服务执行。</footer>
+</main></body></html>
