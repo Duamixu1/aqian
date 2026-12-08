@@ -10,6 +10,10 @@ PineaCam（松果 CAM）负责音视频交互，电脑上的 Python 服务验证
 
 当前语音实现使用 MiniCPM-o 4.5。项目愿景中的 OpenClaw 大脑、OpenClaw Skill 注册和调用尚未在此仓库接入。下文的“技能”指本地保存的受限动作序列，不会生成或运行模型返回的代码。
 
+## 网页设计保留
+
+以用户提供的 `index.html` 为准，原始文件完整备份于 `docs/reference/index.html`。龙虾、无人机、所有 SVG、原 CSS、四栏布局、聊天区和控制区保持原样。新增令牌输入、接管与交还、技能管理位于既有“设备”页签中，不占用首页布局。CSS 和 SVG 有回归检查；三个尺寸的初始截图与原文件逐像素一致。
+
 ## 当前可用功能
 
 - 起飞、降落、转圈、点头、左右短移、摇杆回中、紧急停控。一次执行一个动作；地面禁用运动，不会为运动口令自动补起飞。
@@ -40,13 +44,15 @@ export PET_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))
 python3 -m pet_server.server --dry-run --voice-watchdog
 ```
 
-打开 `http://127.0.0.1:8765/`，填入 `PET_TOKEN` 的值并连接。令牌只保存在页面内存。点击“手动接管”，再点击“起飞”；网页显示“模拟模式”时不会向硬件发包。也可以运行 `python -m pet_server.keys --dry-run` 测试终端按键。
+打开 `http://127.0.0.1:8765/`，在原界面的 **“设备”页签** 中填写 `PET_TOKEN` 并连接，在“手动接管”折叠区接管；再回到“控制”页签点击“起飞”。令牌只保存在页面内存。页面根据服务端 `dry_run` 标志显示模式，点击“实机”不会把模拟服务变成真实服务。也可以运行 `python -m pet_server.keys --dry-run` 测试终端按键。
 
-网页接管期间保持页面连接，不要刷新或关闭标签页；页面每 800ms 发起轮询，心跳超时 3 秒触发停控锁定。语音连接中断不会撤销有效的网页接管。交还语音需要指令状态已降落、动作结束、操作者确认实物落地；之后仍须新的语音心跳。
+网页接管期间保持页面连接，不要刷新或关闭标签页；控制心跳每 650ms 独立发送，状态每秒轮询，心跳超时 3 秒触发停控锁定。语音连接中断不会撤销有效的网页接管。交还语音需要指令状态已降落、动作结束、操作者确认实物落地；之后仍须新的语音心跳。
 
 ## 记住与调用动作
 
-网页输入动作名“得意一下”、顺序“转圈，点头，点头”，点击保存。保存只写文件，不会起飞或执行。
+在原有聊天输入框输入“记住动作得意一下：转圈，点头，点头”，或打开“设备 → 动作技能”填写动作名和顺序后保存。保存不会起飞或执行。输入“执行动作得意一下”或点击已保存的动作名才会请求执行。
+
+未连接服务时保留原来的本地动画演示，技能单独存到当前浏览器的 localStorage；连接服务后只使用服务端技能文件，二者不会自动合并。本地模拟的普通聊天是预设回应，不会发送飞行请求。实机语音继续对松果 CAM 说话，网页文本可用于明确的技能保存和调用。
 
 语音端也支持两种严格句式：
 
@@ -106,7 +112,10 @@ commands.py
 ```sh
 python -m unittest discover -s tests -v
 node --check pet_server/web/app.js
+node --test tests/test_web_commands.cjs
 g++ -std=c++11 -Wall -Wextra -Werror -Ibridge/include tests/protocol_test.cpp -o protocol_test
 ```
 
 运行编译出的 `protocol_test`。Python 测试使用 dry-run 或假传输，覆盖心跳与控制权、动作中断、技能持久化和语音客户端到 HTTP 服务的协议；不会连接实物无人机。网页视觉、板端多媒体依赖及真实飞行须在相应设备验收。
+
+可选浏览器回归需要已有 Playwright：设置 `AQIAN_PLAYWRIGHT` 为模块路径、`AQIAN_PYTHON` 为 Python 3.9+ 可执行文件，然后运行 `node tests/browser_check.cjs`。默认 Windows 使用已安装的 Edge，可用 `AQIAN_BROWSER` 指定其他 Chromium 浏览器。该脚本仅启动独立 dry-run 服务，并检查原页面截图、连接鉴权、技能、控制权和超时，不打开串口。

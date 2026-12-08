@@ -176,7 +176,7 @@ class Service:
             self._guard(name, owner, manual)
             if name != 'none':
                 self.flight.request(name)
-                self.event('action', name=name, status='accepted_not_verified_complete')
+                self.event('action', name=name, source='manual' if manual else 'voice', status='accepted_not_verified_complete')
             self.last_observation = {'emotion': emotion, 'evidence': evidence, 'received_at': time.time()}
             return {'ok': True, 'name': name,
                     'status': 'observed' if name == 'none' else 'accepted_not_verified_complete',
@@ -200,7 +200,7 @@ class Service:
             self._guard('skill', owner, manual)
             steps = self.skills.get(body['name'])
             self.flight.request_sequence(body['name'], steps)
-            self.event('skill', name=body['name'], status='accepted_not_verified_complete')
+            self.event('skill', name=body['name'], source='manual' if manual else 'voice', status='accepted_not_verified_complete')
             return {'ok': True, 'status': 'accepted_not_verified_complete', 'state': self.state()}
 
     def interaction(self, body):
@@ -237,7 +237,7 @@ def make_server(address, service):
             self.send_header('Content-Length', str(len(data)))
             self.send_header('Cache-Control', 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
-            self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; frame-ancestors 'none'")
+            self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(data)
 
