@@ -10,6 +10,11 @@ import urllib.error
 import uuid
 from pathlib import Path
 
+try:
+    from .commands import parse_skill_command
+except ImportError:  # Board deployment runs voice_live.py directly.
+    from commands import parse_skill_command
+
 LEGACY = Path('/maixapp/modelbest/releases/1.0.6/apps/map_omni_cam2')
 NAMES = {'none', 'takeoff', 'land', 'spin', 'nod', 'left', 'right', 'hover', 'estop'}
 EMOTIONS = {'happy', 'sad', 'angry', 'afraid', 'calm', 'unknown'}
@@ -21,7 +26,7 @@ COMMANDS = {
     '转圈': 'spin', '转个圈': 'spin', '让它转个圈': 'spin', '让它转圈': 'spin',
     '降落': 'land', '请降落': 'land', '让它降落': 'land',
     '停': 'estop', '停下': 'estop', '危险': 'estop', '别飞了': 'estop',
-    '悬停': 'hover',
+    '悬停': 'hover', '点头': 'nod', '向左': 'left', '左移': 'left', '向右': 'right', '右移': 'right',
 }
 
 
@@ -172,6 +177,11 @@ class Tags:
         if 'estop' in actions and not self.stopped:
             self.used = self.stopped = True
             return 'estop', emotion
+        if self.strict and not self.used and 'none' in actions:
+            skill = parse_skill_command(self.heard or '')
+            if skill:
+                self.used = True
+                return skill, emotion
         if actions and not self.used:
             self.used = True
             return actions[0], emotion
@@ -184,6 +194,13 @@ def dispatch(config, name, emotion, *, simulation=True, session=None):
         raise RuntimeError('Simulation app refuses a real-flight server')
     if not simulation and (state.get('dry_run') is not False or not state.get('voice_watchdog')):
         raise RuntimeError('Live app requires real-flight server with --voice-watchdog')
+    if isinstance(name, dict):
+        kind = name.get('kind')
+        if kind == 'save' and set(name) == {'kind', 'name', 'steps'}:
+            return tool_request(config, '/skills', {'name': name['name'], 'steps': name['steps']}, session)
+        if kind == 'run' and set(name) == {'kind', 'name'}:
+            return tool_request(config, '/skills/run', {'name': name['name']}, session)
+        raise ValueError('invalid skill command')
     return tool_request(config, '/action', {'name': name, 'emotion': emotion,
                         'evidence': 'MiniCPM-o 4.5 interpreted audio/video command'}, session)
 
@@ -199,7 +216,7 @@ def main(simulation=True):
     BaseSession = cam2_app.RealtimeSession
     ui = None
     prompt = PROMPT + '''
-演示只接受独立的短口令：起飞、转个圈、降落、停、危险、别飞了、悬停。
+演示只接受独立的短口令：起飞、转个圈、降落、停、危险、别飞了、悬停、点头、向左、向右。
 输出标签前，必须把你听到的用户原话原样写成 [heard:用户原话]；不要删掉否定词、不要改写成命令。
 例如用户说“不要起飞”：回答“好，保持原样。[heard:不要起飞][emotion:unknown][action:none]”。
 用户说“起飞”：回答“收到，尝试起飞。[heard:起飞][emotion:unknown][action:takeoff]”。
@@ -217,6 +234,13 @@ def main(simulation=True):
 [gesture:open_palm]、[gesture:fist] 或 [gesture:none]。无语音时不要捏造 heard 内容。
 手势标签由程序处理；不要为手势输出 action:takeoff 或 action:land，不朗读标签。
 不要声称手势已执行成功；张掌表示请求起飞，握拳表示请求降落。每次动作后必须重新开启授权。
+'''
+    prompt += '''
+记住动作只接受严格句式：“记住动作得意一下：转圈，点头，点头”。动作名为1到24个字，最多8步，
+只允许转圈、点头、向左、向右、悬停。调用必须说“执行动作得意一下”。
+这两类口令都先忠实输出完整 heard，再输出 emotion 和 action:none，由本地程序验证、保存或调用。
+保存不触发飞行；调用前需要起飞。同名动作不会自动覆盖。不要用情绪或普通聊天代替明确调用，
+不要输出代码，不要声称已保存或执行成功，只说“收到，尝试保存动作”或“收到，尝试执行动作”。
 '''
     if not simulation:
         prompt = prompt.replace('这是模拟演示，无人机不会真的飞。', '这是真实无人机演示。')
@@ -281,7 +305,8 @@ def main(simulation=True):
                         self.control_ready = result.get('ok') is True
                         if ui:
                             state = result.get('state', {})
-                            ui.status = ('动作中：' + state['busy'] if state.get('busy') else
+                            ui.status = ('网页已接管，可语音降落或停控' if state.get('control_owner') == 'manual' else
+                                         '动作中：' + state['busy'] if state.get('busy') else
                                          '已就绪，可说转个圈或降落' if state.get('flying') else '已就绪，可说起飞')
                     else:
                         self.control_ready = False
@@ -308,14 +333,16 @@ def main(simulation=True):
 
         async def run_action(self, action, emotion):
             try:
-                if not simulation and (self.control_closed or (not self.control_ready and action not in ('land', 'estop', 'none'))):
+                label = action.get('name', 'skill') if isinstance(action, dict) else action
+                nonflight = isinstance(action, dict) and action.get('kind') == 'save'
+                if not simulation and not nonflight and (self.control_closed or (not self.control_ready and action not in ('land', 'estop', 'none'))):
                     raise RuntimeError('voice link is not ready; wait or restart after landing')
                 result = await asyncio.to_thread(dispatch, config, action, emotion,
                                                 simulation=simulation, session=self.control_session)
                 record('action', name=action, emotion=emotion, ok=result.get('ok'),
                        status=result.get('status'), simulation_only=simulation)
                 if ui and action != 'none':
-                    ui.status = '已接受：' + action + '（非遥测）'
+                    ui.status = ('已保存：' if result.get('status') == 'saved_not_executed' else '已接受：') + label + '（非遥测）'
             except ToolRejected as exc:
                 record('rejected', name=action, http_status=exc.status, reason=exc.reason,
                        simulation_only=simulation)

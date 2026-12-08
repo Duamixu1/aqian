@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>阿钳的舞台控制台</title>
+<style>
+/* VOICE quiet, friendly messaging app; calm surfaces, nothing shouts except the stop button
+   IDEA a companion chat app (Muse-like): demo steps as side chats, the conversation in the middle, 阿钳's profile and controls on the right
+   PICTURE a glossy red 阿钳 avatar (big round eyes, claws up) in the profile circle, plus a small 嗡嗡 card whose glow shows its mood
+   COLOUR near-white surfaces, soft grey bubbles, ink #1d1d1f, blue unread dots, green connected, red only for stop and the lobster
+   TYPE system sans (SF / PingFang), four sizes
+   LAYOUT icon rail | step list | chat | profile panel; under 1100 the step list folds away, under 760 the profile stacks under the chat */
+:root{color-scheme:light;--bg:#f5f5f7;--side:#fbfbfc;--main:#ffffff;--bub:#ededf0;--ink:#1d1d1f;--mute:#8a8a8e;--line:#ececef;--blue:#2f6bff;--green:#22b35e;--red:#ff3b30;--amber:#e3a008;--shadow:0 2px 10px rgba(0,0,0,.06),0 0 0 1px rgba(0,0,0,.04)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;overflow:hidden}
+button{font:inherit;color:var(--ink);cursor:pointer;border:0;background:none}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.app{display:grid;grid-template-columns:76px 300px minmax(0,1fr) 360px;height:100%}
+.rail{display:flex;flex-direction:column;align-items:center;gap:14px;padding:22px 0;background:var(--side);border-right:1px solid var(--line)}
+.rail .ic{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#3a3a3c}
+.rail .ic.on{background:#eef0f3}
+.rail svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.side{background:var(--side);border-right:1px solid var(--line);padding:16px 14px;overflow-y:auto}
+.search{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:999px;padding:9px 14px;color:var(--mute);background:#fff;font-size:15px}
+.sect{display:flex;justify-content:space-between;align-items:center;color:var(--mute);font-size:15px;margin:18px 10px 6px}
+.item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 14px;border-radius:12px;font-size:16px}
+.item:hover{background:#f1f1f4}
+.item.on{background:#eef0f3}
+.item .tx{flex:1;overflow:hidden}
+.item .tx b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .tx span{display:block;font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.udot{width:9px;height:9px;border-radius:50%;background:var(--blue);flex:none}
+.caps{list-style:none;margin:0;padding:0 10px;font-size:14px}
+.caps li{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid var(--line)}
+.caps li:first-child{border-top:0}
+.caps em{font-style:normal;white-space:nowrap;font-weight:600}
+.main{position:relative;background:var(--main);display:flex;flex-direction:column;min-height:0}
+.top{position:absolute;top:14px;left:0;right:0;display:flex;justify-content:flex-end;gap:10px;padding:0 20px;z-index:3;pointer-events:none}
+.top>*{pointer-events:auto}
+.pill{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 18px;border-radius:999px;background:#fff;box-shadow:var(--shadow);font-size:16px;white-space:nowrap}
+.seg{display:inline-flex;padding:4px;gap:2px;height:44px;border-radius:999px;background:#fff;box-shadow:var(--shadow)}
+.seg button{border-radius:999px;padding:0 14px;font-size:15px;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--ink);color:#fff}
+.pill.stop{background:var(--red);color:#fff;font-weight:700;box-shadow:0 4px 14px rgba(255,59,48,.35)}
+.modebar{position:absolute;top:14px;left:20px;z-index:3;font-size:14px;border-radius:999px;padding:8px 14px;font-weight:600}
+.modebar.sim{background:#eaf1ff;color:#2856c7}
+.modebar.live{background:#ffe9e7;color:#c0261c}
+.thread{flex:1;overflow-y:auto;padding:84px clamp(16px,4vw,56px) 150px}
+.tw{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.when{align-self:center;color:var(--mute);font-size:14px;margin:14px 0 4px}
+.b{max-width:82%;padding:13px 18px;border-radius:22px;font-size:17px;line-height:1.6}
+.b.a{align-self:flex-start;background:var(--bub)}
+.b.u{align-self:flex-end;background:#fff;border:1px solid var(--line)}
+.who{font-size:13px;color:var(--mute);margin:0 8px -4px}
+.who.right{align-self:flex-end}
+.act{align-self:flex-start;width:min(82%,520px);border:1px solid var(--line);border-radius:20px;padding:14px 16px;background:#fff}
+.act .h{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.act .h b{font-size:17px}
+.chip{font-size:13px;border-radius:999px;padding:3px 10px;white-space:nowrap;font-weight:600}
+.chip.wait{background:#f1f1f4;color:var(--mute)}
+.chip.ok{background:#e6f7ee;color:#167a42}
+.chip.bad{background:#ffecea;color:#c0261c}
+.chip.sim{background:#eaf1ff;color:#2856c7}
+.track{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:12px}
+.track div{font-size:13px;color:var(--mute);border-top:3px solid var(--line);padding-top:6px}
+.track div.ok{border-color:var(--green);color:var(--ink)}
+.track div.bad{border-color:var(--red);color:#c0261c}
+.track div.now{border-color:var(--blue);color:var(--ink)}
+.act p{margin:8px 0 0;font-size:15px;color:#3a3a3c}
+.empty{align-self:center;text-align:center;color:var(--mute);margin-top:40px;max-width:420px}
+.empty b{display:block;color:var(--ink);font-size:20px;margin-bottom:6px}
+.dock{position:absolute;left:0;right:0;bottom:0;padding:0 clamp(16px,4vw,56px) 22px;background:linear-gradient(transparent,#fff 40%)}
+.toast{display:flex;justify-content:center;margin-bottom:12px}
+.toast span{background:#2c2c2e;color:#fff;border-radius:999px;padding:10px 20px;font-size:18px;font-weight:600;box-shadow:0 6px 20px rgba(0,0,0,.18);display:inline-flex;align-items:center;gap:10px}
+.toast i{width:9px;height:9px;border-radius:50%;background:#7be0a6}
+.toast.busy i{animation:pulse 1s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.25}}
+.input{max-width:860px;margin:0 auto;display:flex;align-items:center;gap:10px;background:#fff;border-radius:999px;box-shadow:var(--shadow);padding:6px 8px 6px 18px}
+.input input{flex:1;border:0;outline:0;font:17px inherit;font-family:inherit;min-height:44px;background:transparent;color:var(--ink)}
+.input input:disabled{color:var(--mute)}
+.input .send{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:#fff}
+.input .send:disabled{background:#d1d1d6}
+.input svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hint{max-width:860px;margin:8px auto 0;color:var(--mute);font-size:14px;text-align:center}
+.hint button{color:var(--blue);font-size:14px;padding:4px 6px}
+.prof{background:var(--side);border-left:1px solid var(--line);overflow-y:auto;padding:30px 20px 24px}
+.ava{position:relative;width:184px;height:184px;margin:0 auto;border-radius:50%;background:radial-gradient(circle at 50% 35%,#ffffff,#f1eeea 70%);box-shadow:0 0 0 1px rgba(0,0,0,.05),0 10px 30px rgba(0,0,0,.06);overflow:hidden}
+.ava svg{position:absolute;left:14px;top:18px;width:calc(100% - 28px);height:calc(100% - 22px)}
+.edit{position:absolute;right:6px;bottom:10px;width:40px;height:40px;border-radius:50%;background:#fff;box-shadow:var(--shadow);display:grid;place-items:center}
+.name{text-align:center;margin-top:14px}
+.name b{display:block;font-size:30px;font-weight:600;letter-spacing:-.01em}
+.conn{display:inline-flex;align-items:center;gap:8px;color:#55555a;font-size:19px}
+.conn i{width:14px;height:14px;border-radius:50%;background:var(--green)}
+.conn.sim i{background:var(--blue)}
+.conn.off i{background:#c7c7cc}
+.tabs{display:flex;background:#eeeef1;border-radius:999px;padding:4px;margin:24px 0 16px}
+.tabs button{flex:1;height:38px;border-radius:999px;font-size:15px;color:var(--mute)}
+.tabs button[aria-selected=true]{background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.bug{display:flex;align-items:center;gap:14px;background:#fff;border-radius:18px;box-shadow:var(--shadow);padding:12px 14px;margin-bottom:14px}
+.bug svg{width:64px;height:64px;flex:none}
+.bug b{display:block;font-size:16px}
+.bug span{font-size:14px;color:var(--mute)}
+#bugBody{transform-box:fill-box;transform-origin:center;transition:transform .8s ease}
+.spin #bugBody{animation:spin 2s ease-in-out}
+.nod #bugBody{animation:nod 1s ease-in-out}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes nod{40%{transform:translateY(5px)}75%{transform:translateY(-3px)}}
+.ctrl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ctrl button{background:#fff;border-radius:16px;box-shadow:var(--shadow);min-height:62px;font-size:16px;font-weight:500}
+.ctrl button:hover{box-shadow:0 0 0 1.5px var(--ink)}
+.ctrl kbd{display:block;font:12px ui-monospace,Menlo,monospace;color:var(--mute)}
+.bigstop{width:100%;margin-top:10px;min-height:64px;border-radius:18px;background:var(--red);color:#fff;font-size:20px;font-weight:700;box-shadow:0 6px 18px rgba(255,59,48,.3)}
+.small{font-size:13px;color:var(--mute);margin:10px 4px 0}
+.dev{display:flex;flex-direction:column;gap:2px;background:#fff;border-radius:18px;box-shadow:var(--shadow);padding:6px 14px}
+.dev div{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line);font-size:15px}
+.dev div:first-child{border-top:0}
+.dev em{font-style:normal;color:var(--mute);white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.g{background:var(--green)}.y{background:var(--amber)}.r{background:var(--red)}.n{background:#c7c7cc}.bl{background:var(--blue)}
+.srv{display:flex;gap:8px;margin-top:12px}
+.srv input{flex:1;font:15px ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:12px;padding:0 12px;min-height:44px;background:#fff}
+.srv button{background:var(--ink);color:#fff;border-radius:12px;padding:0 16px;min-height:44px}
+pre{font:12.5px/1.55 ui-monospace,Menlo,monospace;background:#fff;border-radius:14px;box-shadow:var(--shadow);padding:12px;white-space:pre-wrap;overflow-x:auto;max-height:280px;overflow-y:auto;margin:8px 0 0}
+details{margin-top:12px}
+summary{cursor:pointer;font-size:15px;font-weight:600;padding:6px 0}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){.spin #bugBody,.nod #bugBody,.toast.busy i{animation:none}}
+@media(max-width:1100px){.app{grid-template-columns:64px minmax(0,1fr) 340px}.side{display:none}}
+@media(max-width:760px){body{overflow:auto}.app{display:block;height:auto}.rail{display:none}.main{height:100svh}.prof{border-left:0;border-top:1px solid var(--line)}.top{justify-content:flex-start;flex-wrap:wrap;top:56px}.modebar{top:12px}.thread{padding-top:120px}.b{max-width:92%}.act{width:100%}}
+</style>
+</head>
+<body>
+<div class="app">
+<nav class="rail" aria-label="导航">
+<span class="ic on" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 3.3 6.5L4 20l1.2-3.4A8 8 0 0 1 4 12z"/></svg></span>
+<span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg></span>
+<span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="3"/><path d="M9 9h6M9 13h6"/></svg></span>
+<span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3z"/></svg></span>
+<span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg></span>
+</nav>
+
+<aside class="side" aria-label="演示流程">
+<div class="search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>阿钳的舞台</div>
+<button class="item on" type="button" id="mainItem"><span class="tx"><b>舞台对话</b><span>观众和阿钳的实时对话</span></span><span class="udot" id="mainDot" hidden></span></button>
+<div class="sect"><span>演示流程</span><span>4 步</span></div>
+<div id="steps"></div>
+<div class="sect"><span>能力状态</span></div>
+<ul class="caps">
+<li>语音 → 模拟动作<em style="color:var(--green)">已跑通</em></li>
+<li>Cardputer 桥接配对<em style="color:var(--green)">已配对</em></li>
+<li>语音 → 真实飞行<em style="color:var(--amber)">待联调</em></li>
+<li>无人机遥测<em style="color:var(--amber)">未接入</em></li>
+<li>手势控制<em style="color:var(--mute)">未实现</em></li>
+</ul>
+</aside>
+
+<main class="main">
+<span class="modebar sim" id="modebar">模拟模式 · 无人机不会起飞</span>
+<div class="top">
+<div class="seg" role="group" aria-label="运行模式"><button type="button" id="mSim" aria-pressed="true">模拟</button><button type="button" id="mLive" aria-pressed="false">实机</button></div>
+<button class="pill stop" type="button" id="topStop">急停</button>
+</div>
+<div class="thread" id="thread"><div class="tw" id="tw">
+<div class="empty" id="empty"><b>对阿钳说点什么吧</b>它会回应你，再去指挥嗡嗡。可以从左边的演示流程开始，或者在下面输入一句话。</div>
+</div></div>
+<div class="dock">
+<div class="toast" id="toast"><span><i id="tdot"></i><span id="ttx">阿钳在等你说话</span></span></div>
+<form class="input" id="form">
+<input id="msg" type="text" autocomplete="off" placeholder="对阿钳说…（模拟语音输入）">
+<button class="send" id="send" type="submit" aria-label="发送"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+</form>
+<p class="hint" id="hint">推荐口令：<button type="button" id="cueBtn"></button></p>
+</div>
+</main>
+
+<aside class="prof" aria-label="阿钳">
+<div class="ava">
+<svg viewBox="0 0 200 210" role="img" aria-label="红色龙虾阿钳，举着两只钳子">
+<defs>
+<radialGradient id="rd" cx="40%" cy="30%" r="75%"><stop offset="0" stop-color="#ff5a4a"/><stop offset=".6" stop-color="#ee2a1d"/><stop offset="1" stop-color="#c41a10"/></radialGradient>
+<radialGradient id="ey" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e9e6e0"/></radialGradient>
+</defs>
+<ellipse cx="100" cy="203" rx="58" ry="6" fill="#000" opacity=".08"/>
+<g fill="url(#rd)">
+<path d="M58 196 q-14 -2 -12 -14 q14 -10 30 -4 z"/><path d="M142 196 q14 -2 12 -14 q-14 -10 -30 -4 z"/>
+<path d="M74 200 q-8 -18 10 -24 h32 q18 6 10 24 z"/>
+<path d="M72 182 q28 -10 56 0 v-4 q-28 -14 -56 0 z"/>
+<rect x="70" y="150" width="60" height="30" rx="14"/>
+<rect x="66" y="124" width="68" height="32" rx="15"/>
+<path d="M66 132 q-4 -50 34 -70 q38 20 34 70 z"/>
+<path d="M70 112 q-22 -6 -30 -34" stroke="url(#rd)" stroke-width="16" stroke-linecap="round" fill="none"/>
+<path d="M130 112 q22 -6 30 -34" stroke="url(#rd)" stroke-width="16" stroke-linecap="round" fill="none"/>
+<path d="M30 82 q-12 -30 2 -64 q12 4 14 22 q6 -16 18 -20 q8 34 -10 62 z"/>
+<path d="M170 82 q12 -30 -2 -64 q-12 4 -14 22 q-6 -16 -18 -20 q-8 34 10 62 z"/>
+</g>
+<g stroke="#b3170e" stroke-width="2" fill="none" opacity=".55"><path d="M70 152 q30 6 60 0"/><path d="M70 126 q30 6 60 0"/><path d="M47 38 q2 16 -4 30"/><path d="M153 38 q-2 16 4 30"/></g>
+<path d="M78 80 q8 -14 20 -16" stroke="#fff" stroke-opacity=".45" stroke-width="5" fill="none" stroke-linecap="round"/>
+<circle cx="84" cy="70" r="15" fill="url(#ey)"/><circle cx="116" cy="70" r="15" fill="url(#ey)"/>
+<circle id="pl" cx="86" cy="66" r="8.5" fill="#111"/><circle id="pr" cx="114" cy="66" r="8.5" fill="#111"/>
+<path id="smile" d="M90 98 q10 7 20 0" stroke="#9e140b" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+</svg>
+<span class="edit" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1d1d1f" stroke-width="2" stroke-linecap="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg></span>
+</div>
+<div class="name"><b>阿钳</b><span class="conn sim" id="conn"><i></i><span id="connTx">模拟中</span></span></div>
+
+<div class="tabs" role="tablist"><button type="button" role="tab" aria-selected="true" data-t="tCtrl">控制</button><button type="button" role="tab" aria-selected="false" data-t="tDev">设备</button><button type="button" role="tab" aria-selected="false" data-t="tLog">日志</button></div>
+
+<section id="tCtrl" role="tabpanel">
+<div class="bug" id="bugCard">
+<svg viewBox="0 0 64 64" aria-hidden="true"><circle id="glow" cx="32" cy="32" r="30" fill="#7be0a6" opacity=".22"/><g id="bugBody"><g stroke="#8e8e93" stroke-width="2.5"><line x1="20" y1="20" x2="44" y2="44"/><line x1="44" y1="20" x2="20" y2="44"/></g><g fill="#fff" stroke="#3a3a3c" stroke-width="1.6"><circle cx="18" cy="18" r="8"/><circle cx="46" cy="18" r="8"/><circle cx="18" cy="46" r="8"/><circle cx="46" cy="46" r="8"/></g><rect x="26" y="27" width="12" height="10" rx="3" fill="#3a3a3c"/><circle id="led" cx="32" cy="32" r="2.6" fill="#7be0a6"/></g></svg>
+<div><b>嗡嗡 · <span id="bugState">在窝里休息</span></b><span id="bugMood">心情：舒缓</span></div>
+</div>
+<div class="ctrl" id="ctrl"></div>
+<button type="button" class="bigstop" id="estop">急停 · 立即降落</button>
+<p class="small">键盘：T 起飞 · L 降落 · S 转圈 · N 点头 · A/D 左右 · H 悬停 · Esc 急停</p>
+</section>
+
+<section id="tDev" role="tabpanel" hidden>
+<div class="dev" id="dev"></div>
+<div class="srv" id="srvRow" hidden><input id="srv" type="text" value="http://localhost:8765" spellcheck="false" aria-label="控制服务地址"><button type="button" id="ping">连接</button></div>
+<p class="small" id="devNote">模拟模式下不连接任何设备。</p>
+</section>
+
+<section id="tLog" role="tabpanel" hidden>
+<pre id="logbox">（暂无日志）</pre>
+<details><summary>摄像头画面</summary><p class="small">实机模式下，如果控制服务提供 /camera.jpg，这里每秒刷新。</p><img id="cam" alt="松果 CAM 画面" style="max-width:100%;border-radius:14px;display:none"></details>
+<details><summary>给开发的接口说明</summary><pre>现有接口
+POST /action  {"name":"spin"} → {"ok":true} 或 {"ok":false,"reason":"…"}
+GET  /state   → {"paired":true,"flying":false,"busy":null}
+
+需要补的接口（页面已兼容，有就显示）
+GET /events?after=&lt;id&gt; → [
+ {"id":12,"type":"session","status":"connected"},
+ {"id":13,"type":"listening"},
+ {"id":14,"type":"transcript","text":"让嗡嗡转个圈","final":true},
+ {"id":15,"type":"thinking"},
+ {"id":16,"type":"reply","text":"好呀！","action":"spin"},
+ {"id":17,"type":"action","name":"spin","status":"accepted|rejected","reason":"…"}
+]
+GET /state 可选字段：pineacam, session, telemetry
+
+在 claude.ai 里打开时，页面不能访问你电脑上的服务。
+现场让控制服务在 GET / 直接返回这个 HTML（同源），
+或本地打开此文件并给服务加 Access-Control-Allow-Origin: *</pre></details>
+</section>
+</aside>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const ACT={takeoff:'起飞',land:'降落',spin:'转圈',nod:'点头',left:'左移',right:'右移',hover:'悬停',estop:'急停',flip:'翻跟头'};
+const KEY={takeoff:'T',land:'L',spin:'S',nod:'N',left:'A',right:'D',hover:'H'};
+const MOOD={calm:['#7be0a6','舒缓'],happy:['#f5c400','开心'],listen:['#9aa4b2','在听'],think:['#a98bff','思考'],angry:['#ff3b30','急躁']};
+const S={mode:'sim',flying:false,srv:'http://localhost:8765',ok:false,lastEv:0,timer:null,cue:1,busy:false,lastWhen:0};
+const STEPS=[
+ {t:'认识角色',line:'这是阿钳，它养了一只会飞的小虫子。',host:true},
+ {t:'自然对话',line:'阿钳，你好。'},
+ {t:'指挥嗡嗡',line:'阿钳，叫醒嗡嗡。'},
+ {t:'指挥嗡嗡',line:'让嗡嗡转个圈。'},
+ {t:'指挥嗡嗡',line:'让它翻个跟头。'},
+ {t:'指挥嗡嗡',line:'让它回来休息。'},
+ {t:'展示兜底',line:'点右边的「起飞」，再点「急停」',host:true}];
+const GROUPS=[['认识角色','介绍阿钳和嗡嗡'],['自然对话','阿钳，你好。'],['指挥嗡嗡','起飞 · 转圈 · 被拒绝 · 休息'],['展示兜底','网页按钮直接接管']];
+const RULES=[
+ [/停|危险|急停/,'estop','收到，马上停下！'],
+ [/翻跟头|翻个|空翻/,'flip','翻跟头太危险啦，今天先不表演。'],
+ [/叫醒|起飞|醒/,'takeoff','嗡嗡，起床啦！'],
+ [/转/,'spin','好呀，让它转一圈给你看！'],
+ [/点头|点点头/,'nod','嗡嗡，跟大家点个头。'],
+ [/左/,'left','去左边看看。'],
+ [/右/,'right','去右边看看。'],
+ [/休息|降落|回来|下来/,'land','辛苦啦，回来休息吧。'],
+ [/悬停|别动|待着/,'hover','好，让它在那儿待着。'],
+ [/你好|嗨|hello/i,null,'你好呀！我是阿钳，旁边这只小家伙叫嗡嗡。'],
+ [/谁|介绍/,null,'我是住在桌上的龙虾阿钳，嗡嗡是我养的小飞虫。']];
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const log=t=>{const b=$('logbox');if(b.textContent.startsWith('（'))b.textContent='';b.textContent=`${new Date().toTimeString().slice(0,8)} ${t}\n`+b.textContent.slice(0,6000)};
+const tw=$('tw'),thread=$('thread');
+const scroll=()=>{thread.scrollTop=thread.scrollHeight};
+function when(){const now=Date.now();if(now-S.lastWhen<60000)return;S.lastWhen=now;const d=document.createElement('div');d.className='when';d.textContent=new Date().toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});tw.appendChild(d)}
+function bubble(role,text){$('empty')?.remove();when();const w=document.createElement('div');w.className='who'+(role==='u'?' right':'');w.textContent=role==='u'?'观众':'阿钳';const b=document.createElement('div');b.className='b '+role;b.textContent=text;tw.append(w,b);scroll();return b}
+function toast(t,busy){$('ttx').textContent=t;$('toast').classList.toggle('busy',!!busy)}
+function mood(m){const v=MOOD[m]||MOOD.calm;$('glow').setAttribute('fill',v[0]);$('led').setAttribute('fill',v[0]);$('tdot').style.background=v[0];$('bugMood').textContent='心情：'+v[1];$('smile').setAttribute('d',m==='angry'?'M90 102 q10 -6 20 0':'M90 98 q10 7 20 0')}
+function bugState(t){$('bugState').textContent=t}
+function anim(c){const s=$('bugCard');s.classList.remove(c);void s.offsetWidth;s.classList.add(c);setTimeout(()=>s.classList.remove(c),2100)}
+function card(name,source){
+ $('empty')?.remove();const el=document.createElement('div');el.className='act';
+ el.innerHTML=`<div class="h"><b></b><span class="chip wait">请求中</span></div><div class="track"><div class="now">请求动作</div><div>服务接受</div><div>实际反馈</div></div><p></p>`;
+ el.querySelector('b').textContent=`请求「${ACT[name]||name}」`;
+ el.querySelector('p').textContent=`来源：${source}`;
+ tw.appendChild(el);scroll();
+ const st=el.querySelectorAll('.track div'),chip=el.querySelector('.chip'),p=el.querySelector('p');
+ return{step(i,cls){for(let k=0;k<i;k++)if(!st[k].className||st[k].className==='now')st[k].className='ok';st[i].className=cls;for(let k=i+1;k<3;k++)st[k].className=''},chip(t,c){chip.textContent=t;chip.className='chip '+c},note(t){p.textContent=t}};
+}
+function precheck(n){if(n==='estop')return null;if(n==='flip')return '翻跟头在配置里禁用了，太危险';if(n==='takeoff'&&S.flying)return '嗡嗡已经在飞了';if(n!=='takeoff'&&!S.flying)return '嗡嗡还没起飞';return null}
+async function runAction(n,source){
+ const L=ACT[n]||n,c=card(n,source);log(`request ${n} (${source})`);toast(`请求「${L}」`,true);
+ if(S.mode==='sim'){
+  const why=precheck(n);await wait(350);
+  if(why){c.step(1,'bad');c.chip('被拒绝','bad');c.note(`没有执行：${why}`);toast('请求被拒绝');mood('angry');setTimeout(()=>{mood('calm');toast('阿钳在等你说话')},1800);log(`rejected ${n}: ${why}`);return}
+  c.step(1,'ok');c.step(1,'ok');c.chip('模拟执行中','sim');mood(n==='estop'?'angry':'happy');toast(`嗡嗡正在${L}（模拟）`,true);
+  if(n==='takeoff'){S.flying=true;bugState('悬停中（模拟）')}
+  if(n==='land'||n==='estop'){S.flying=false;bugState('在窝里休息')}
+  if(n==='spin')anim('spin');if(n==='nod')anim('nod');
+  await wait(n==='spin'?2000:1100);
+  c.step(2,'ok');
+  c.chip('模拟完成','sim');c.note(`模拟${L}完成。只是动画，无人机没有动。`);mood('calm');toast(S.flying?'嗡嗡在悬停（模拟）':'阿钳在等你说话');return;
+ }
+ if(!S.ok){c.step(1,'bad');c.chip('未发送','bad');c.note('控制服务没有连上，去「设备」里点连接。');toast('控制服务没有连上');return}
+ try{
+  const r=await fetch(S.srv+'/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n})});
+  let j={};try{j=await r.json()}catch(e){}
+  if(!r.ok||j.ok===false){const why=j.reason||`服务返回 ${r.status}`;c.step(1,'bad');c.chip('被拒绝','bad');c.note(`没有执行：${why}`);toast('请求被拒绝');mood('angry');log(`rejected ${n}: ${why}`);return}
+  c.step(1,'ok');c.chip('已发送','ok');c.note(`已发送「${L}」指令。没有遥测，无法确认已完成。`);toast(`已发送「${L}」指令`);mood(n==='estop'?'angry':'happy');
+  if(n==='takeoff'){S.flying=true;bugState('已发送起飞指令')}if(n==='land'||n==='estop'){S.flying=false;bugState('已发送降落指令')}
+  log(`sent ${n}`);setTimeout(()=>mood('calm'),1500);
+ }catch(e){c.step(1,'bad');c.chip('发送失败','bad');c.note(String(e.message||e));toast('发送失败');log('send error '+e)}
+}
+async function talk(text){
+ if(S.busy||!text.trim())return;S.busy=true;
+ toast('正在听你说…',true);mood('listen');await wait(600);
+ bubble('u',text);toast('阿钳正在思考…',true);mood('think');await wait(900);
+ const hit=RULES.find(r=>r[0].test(text));
+ const reply=hit?hit[2]:'我在听呢。可以让我叫醒嗡嗡、让它转个圈，或者让它回来休息。';
+ bubble('a',reply);
+ if(hit&&hit[1]){await wait(300);await runAction(hit[1],'语音（模拟）')}else{mood('calm');toast('阿钳回应了你')}
+ S.busy=false;
+}
+function renderSteps(){
+ const cur=STEPS[S.cue].t;
+ $('steps').innerHTML=GROUPS.map((g,i)=>`<button class="item${g[0]===cur?' on':''}" type="button" data-g="${i}"><span class="tx"><b>${i+1}. ${g[0]}</b><span>${g[1]}</span></span>${g[0]===cur?'<span class="udot"></span>':''}</button>`).join('');
+ const s=STEPS[S.cue];$('cueBtn').textContent=s.host?`（${s.line}）`:`「${s.line}」`;$('cueBtn').disabled=!!s.host||S.mode!=='sim';
+}
+$('steps').onclick=e=>{const b=e.target.closest('[data-g]');if(!b)return;S.cue=STEPS.findIndex(s=>s.t===GROUPS[+b.dataset.g][0]);renderSteps()};
+$('cueBtn').onclick=async()=>{const s=STEPS[S.cue];if(s.host)return;await talk(s.line);S.cue=Math.min(S.cue+1,STEPS.length-1);renderSteps()};
+$('form').onsubmit=e=>{e.preventDefault();const v=$('msg').value;$('msg').value='';if(S.mode==='sim')talk(v)};
+$('ctrl').innerHTML=['takeoff','land','spin','left','nod','right','hover'].map(n=>`<button type="button" data-a="${n}">${ACT[n]}<kbd>${KEY[n]}</kbd></button>`).join('');
+$('ctrl').onclick=e=>{const b=e.target.closest('[data-a]');if(b)runAction(b.dataset.a,'网页按钮')};
+$('estop').onclick=()=>runAction('estop','急停按钮');
+$('topStop').onclick=()=>runAction('estop','急停按钮');
+document.addEventListener('keydown',e=>{if(e.target.matches('input,textarea'))return;if(e.key==='Escape'){runAction('estop','键盘');return}const m={t:'takeoff',l:'land',s:'spin',n:'nod',a:'left',d:'right',h:'hover'}[e.key.toLowerCase()];if(m&&!e.metaKey&&!e.ctrlKey)runAction(m,'键盘')});
+document.querySelector('.tabs').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;for(const x of document.querySelectorAll('.tabs button')){x.setAttribute('aria-selected',x===b);$(x.dataset.t).hidden=x!==b}};
+function renderDev(st){
+ const sim=S.mode==='sim';
+ const rows=sim?[['松果 CAM','bl','模拟'],['模型会话','bl','模拟'],['电脑服务','bl','模拟'],['Cardputer 桥接','bl','模拟'],['无人机遥测','n','未接入']]:[
+  ['松果 CAM',st&&st.pineacam!=null?(st.pineacam?'g':'r'):'n',st&&st.pineacam!=null?(st.pineacam?'在线':'离线'):'未上报'],
+  ['模型会话',st&&st.session?(st.session==='connected'?'g':'y'):'n',st&&st.session?String(st.session):'未上报'],
+  ['电脑服务',S.ok?'g':'r',S.ok?'已连接':'未连接'],
+  ['Cardputer 桥接',st&&st.paired!=null?(st.paired?'g':'r'):'n',st&&st.paired!=null?(st.paired?'已配对':'未配对'):'未知'],
+  ['无人机遥测',st&&st.telemetry?'g':'n',st&&st.telemetry?'有数据':'未接入']];
+ $('dev').innerHTML=rows.map(r=>`<div><span>${r[0]}</span><em><i class="dot ${r[1]}"></i>${r[2]}</em></div>`).join('');
+ const c=$('conn');c.className='conn '+(sim?'sim':S.ok?'':'off');$('connTx').textContent=sim?'模拟中':S.ok?'Connected':'未连接';
+}
+function handleEv(ev){
+ if(ev.type==='listening'){toast('正在听你说…',true);mood('listen')}
+ else if(ev.type==='transcript'&&ev.final)bubble('u',ev.text);
+ else if(ev.type==='thinking'){toast('阿钳正在思考…',true);mood('think')}
+ else if(ev.type==='reply'){bubble('a',ev.text);if(!ev.action){toast('阿钳回应了你');mood('calm')}}
+ else if(ev.type==='action'){const c=card(ev.name,'语音');const L=ACT[ev.name]||ev.name;if(ev.status==='rejected'){c.step(1,'bad');c.chip('被拒绝','bad');c.note('没有执行：'+(ev.reason||''));toast('请求被拒绝');mood('angry')}else{c.step(1,'ok');c.chip('已发送','ok');c.note(`已发送「${L}」指令。没有遥测，无法确认已完成。`);toast(`已发送「${L}」指令`);mood('happy')}}
+ else if(ev.type==='session')log('session '+ev.status);
+}
+async function poll(){
+ try{
+  const r=await fetch(S.srv+'/state',{cache:'no-store'});const st=await r.json();
+  if(!S.ok)log('connected '+S.srv);S.ok=true;renderDev(st);
+  if(typeof st.flying==='boolean'){S.flying=st.flying;bugState(st.flying?'服务端状态：飞行中':'服务端状态：未飞行')}
+  try{const er=await fetch(`${S.srv}/events?after=${S.lastEv}`,{cache:'no-store'});if(er.ok){for(const ev of await er.json()){S.lastEv=Math.max(S.lastEv,ev.id||0);handleEv(ev)}}}catch(e){}
+  const cam=$('cam');if(cam.closest('details').open){cam.style.display='block';cam.src=`${S.srv}/camera.jpg?t=${Date.now()}`}
+ }catch(e){if(S.ok)log('lost connection');S.ok=false;renderDev(null)}
+}
+function setMode(m){
+ S.mode=m;clearInterval(S.timer);S.flying=false;bugState(m==='sim'?'在窝里休息':'等待连接');
+ $('mSim').setAttribute('aria-pressed',m==='sim');$('mLive').setAttribute('aria-pressed',m==='live');
+ const mb=$('modebar');mb.className='modebar '+m;mb.textContent=m==='sim'?'模拟模式 · 无人机不会起飞':'实机模式 · 指令会发给无人机';
+ $('msg').disabled=m!=='sim';$('send').disabled=m!=='sim';$('msg').placeholder=m==='sim'?'对阿钳说…（模拟语音输入）':'实机模式：请直接对松果 CAM 说话';
+ $('srvRow').hidden=m!=='live';$('devNote').textContent=m==='sim'?'模拟模式下不连接任何设备。':'填你电脑上控制服务的地址。在 claude.ai 里打开时连不上，请本地打开或由控制服务提供此页面。';
+ renderSteps();renderDev(null);toast(m==='sim'?'阿钳在等你说话':'先在「设备」里连接控制服务');
+ if(m==='live'){S.ok=false;poll();S.timer=setInterval(poll,1000)}
+ log('mode '+m);
+}
+$('mSim').onclick=()=>setMode('sim');
+$('mLive').onclick=()=>setMode('live');
+$('ping').onclick=()=>{S.srv=$('srv').value.trim().replace(/\/$/,'');try{localStorage.setItem('aqian-srv',S.srv)}catch(e){}S.ok=false;poll()};
+try{const v=localStorage.getItem('aqian-srv');if(v){$('srv').value=v;S.srv=v}}catch(e){}
+document.addEventListener('pointermove',e=>{const dx=Math.max(-3,Math.min(3,(e.clientX/innerWidth-.5)*8)),dy=Math.max(-2,Math.min(3,(e.clientY/innerHeight-.4)*6));for(const id of['pl','pr'])$(id).setAttribute('transform',`translate(${dx} ${dy})`)});
+renderSteps();renderDev(null);mood('calm');
+}
+</script>
+</body>
+</html>
